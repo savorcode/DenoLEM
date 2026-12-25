@@ -92,6 +92,10 @@ head = torch.nn.Linear(20 * 768, num_classes)
 logits = head(model(eeg, raw.ch_names, sfreq=raw.info["sfreq"]))
 ```
 
+## 致谢
+
+感谢 [EEG-Arena](https://github.com/OrangeP0P/eeg-arena) 团队开放评测基准（[论文](https://arxiv.org/abs/2609.32743)、[榜单](https://eeg.fm/leaderboards/)），并在其主页介绍我们提交的成绩。上文的 EEG-Arena 对比得益于该团队提供的统一数据接口、评测工具和基线模型成绩。
+
 ## 引用
 
 ```bibtex
