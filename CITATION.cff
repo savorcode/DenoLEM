@@ -1,0 +1,16 @@
+cff-version: 1.2.0
+message: If you use DenoLEM, please cite it as below.
+title: "DenoLEM: A DENOising Large EEG Model for Heterogeneous Montages"
+type: software
+authors:
+  - {family-names: Yu, given-names: Yang}
+  - {family-names: Ding, given-names: Liang}
+  - {family-names: Zhang, given-names: Yifan}
+  - {family-names: Liu, given-names: Yingxin}
+  - {family-names: Li, given-names: Jie}
+  - {family-names: Zeng, given-names: Ling-Li}
+  - {family-names: Hu, given-names: Dewen}
+version: 0.1.0
+date-released: 2026-12-26
+url: https://denolem.savorcode.com
+repository-code: https://github.com/savorcode/DenoLEM

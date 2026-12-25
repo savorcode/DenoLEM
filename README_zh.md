@@ -1,0 +1,108 @@
+<p align="center">
+  <a href="https://denolem.savorcode.com">
+    <picture>
+      <source media="(prefers-reduced-motion: reduce)" srcset="assets/cover-static-zh.webp">
+      <img src="assets/cover-zh.webp" width="100%" alt="DenoLEM：面向异构导联的去噪脑电大模型。思维刻度 × 国防科技大学">
+    </picture>
+  </a>
+</p>
+
+<p align="center">
+  <a href="https://denolem.savorcode.com"><img src="assets/button-project-page-zh.svg" height="44" alt="项目主页"></a>&nbsp;
+  <a href="https://huggingface.co/Savorcode/DenoLEM"><img src="assets/button-weights-zh.svg" height="44" alt="模型权重"></a>&nbsp;
+  <a href="#快速上手"><img src="assets/button-quickstart-zh.svg" height="44" alt="快速上手"></a>&nbsp;
+  <a href="README.md"><img src="assets/button-english.svg" height="44" alt="English"></a>
+</p>
+
+DenoLEM 是思维刻度与国防科技大学共同研发的脑电基础模型，参数约 1 亿，使用约 1.5 万小时公开头皮脑电数据预训练。同一套权重适用于不同的电极布局，可将原始脑电转换为下游任务所需的特征。
+
+## 模型原理
+
+模型按三维位置将每个电极归入 20 个头皮分区之一。无论电极数量多少，每 2 秒脑电都表示为 20 个分区 × 4 个时间步，共 80 个 token。预训练任务是由原始脑电预测去噪后的脑电，因此输入数据无需事先用 ICA 等方法去除伪迹。
+
+| 编码器 | 参数量 | 输入窗口 | 权重 |
+| :-- | :-- | :-- | :-- |
+| 14 层 Transformer，宽度 768 | 1.013 亿 | 2 秒，重采样至 160 Hz | [Savorcode/DenoLEM](https://huggingface.co/Savorcode/DenoLEM)，405 MB |
+
+## 评测结果
+
+<p align="center">
+  <a href="https://denolem.savorcode.com">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="assets/results-dark-zh.png">
+      <img src="assets/results-light-zh.png" width="100%" alt="DenoLEM 与另外三个模型在 OmniEEG-Bench、EEG-Arena 常规导联和 EEG-Arena 双极导联各类任务上的平均名次">
+    </picture>
+  </a>
+</p>
+
+| 评测基准 | 评测方式 | 模型数 | DenoLEM 平均名次 | 第二名 |
+| :-- | :-- | --: | --: | :-- |
+| OmniEEG-Bench | 线性探针 | 18 | **4.31** | 5.36，MIND-EEG Base |
+| EEG-Arena，常规导联 | 全量微调 | 53 | **7.25** | 11.22，REVE-base |
+| EEG-Arena，双极导联 | 全量微调 | 47 | **5.95** | 6.56，BIOT-Six Datasets 18ch |
+
+EEG-Arena 成绩已提交基准团队核验，正在沟通进入官方榜单事宜。MIND-EEG 与 OmniEEG 0.1 目前公布的成绩分别覆盖 EEG-Arena 和 OmniEEG-Bench 的部分任务，暂未列入相应排名，后续将按统一口径纳入。逐任务结果见[项目主页](https://denolem.savorcode.com)。
+
+## 快速上手
+
+```bash
+git clone https://github.com/savorcode/DenoLEM.git
+cd DenoLEM
+pip install .
+```
+
+以下示例从一段脑电记录中提取特征，首次运行时会自动下载权重。
+
+```python
+import mne
+from denolem import DenoLEM
+
+model = DenoLEM.from_pretrained("Savorcode/DenoLEM")  # 使用 GPU 时加上 .to("cuda")
+
+raw = mne.io.read_raw_edf("recording.edf", preload=True)
+raw.pick("eeg", exclude="bads")
+eeg = raw.get_data(tmin=0, tmax=10).astype("float32") * 1e6  # MNE 的单位是 V，DenoLEM 的单位是 µV
+
+features = model(eeg, raw.ch_names, sfreq=raw.info["sfreq"])
+print(features.shape)  # torch.Size([1, 15360])
+```
+
+没有脑电数据时，可运行 `python examples/extract_features.py`，用合成信号检查安装是否正常。
+
+## 使用说明
+
+**输入。** `eeg` 为浮点数组或张量，单位为 µV，形状为 `[channels, samples]` 或 `[batch, channels, samples]`。通道名称采用 10-20、10-10 或 10-05 系统，也可识别 `T3`、`EEG C3-REF`、`C3-A2` 等写法。重采样、分窗和幅值缩放均在模型内部完成。
+
+**输出。** 通过 `readout` 参数选择特征形式：
+
+| `readout` | 形状 | 内容 |
+| :-- | :-- | :-- |
+| `"region"`（默认） | `[batch, 15360]` | 20 个分区各 768 维特征，没有电极的分区为零 |
+| `"mean"` | `[batch, 768]` | 全部有效 token 的平均值 |
+
+上述评测使用 `"region"`。`features.reshape(-1, 20, 768)` 可拆分出各分区的特征，顺序见 `denolem.GROUPS`。
+
+**微调。** 参数在加载后默认冻结。解冻后可与任务分类器一同训练：
+
+```python
+import torch
+
+model.requires_grad_(True)
+head = torch.nn.Linear(20 * 768, num_classes)
+logits = head(model(eeg, raw.ch_names, sfreq=raw.info["sfreq"]))
+```
+
+## 引用
+
+```bibtex
+@misc{yu2026denolem,
+  title  = {{DenoLEM}: A {DENOising} Large {EEG} Model for Heterogeneous Montages},
+  author = {Yu, Yang and Ding, Liang and Zhang, Yifan and Liu, Yingxin and Li, Jie and Zeng, Ling-Li and Hu, Dewen},
+  year   = {2026},
+  url    = {https://denolem.savorcode.com}
+}
+```
+
+## 许可
+
+DenoLEM 可免费用于非商业用途。代码采用 [PolyForm Noncommercial 1.0.0](LICENSE) 许可，权重采用 [CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/deed.zh-hans) 许可。

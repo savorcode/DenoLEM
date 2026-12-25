@@ -47,7 +47,10 @@ def _anchor_groups(name):
 
 @lru_cache(maxsize=1)
 def _reference():
-    positions = mne.channels.make_standard_montage("standard_1005").get_positions()["ch_pos"]
+    # MNE renames standard_1005 to colin27_1005. The coordinates are identical.
+    known = mne.channels.get_builtin_montages()
+    template = "colin27_1005" if "colin27_1005" in known else "standard_1005"
+    positions = mne.channels.make_standard_montage(template).get_positions()["ch_pos"]
     xyz = {k.upper(): np.asarray(v, dtype=np.float32) for k, v in positions.items()}
     anchors = [k.upper() for k in sorted(positions) if _anchor_groups(k.upper())]
     points = torch.from_numpy(np.stack([xyz[k] for k in anchors]))

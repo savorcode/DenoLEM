@@ -1,0 +1,36 @@
+[build-system]
+requires = ["setuptools>=69"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "denolem"
+description = "DenoLEM: a denoising large EEG model for heterogeneous montages"
+readme = "README.md"
+requires-python = ">=3.10"
+license = { file = "LICENSE" }
+dynamic = ["version"]
+dependencies = [
+    "torch>=2.1",
+    "mne>=1.6",
+    "numpy>=1.24",
+    "scipy>=1.9",
+    "safetensors>=0.4",
+    "huggingface_hub>=0.23",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=7"]
+
+[project.urls]
+Homepage = "https://denolem.savorcode.com"
+Repository = "https://github.com/savorcode/DenoLEM"
+Weights = "https://huggingface.co/Savorcode/DenoLEM"
+
+[tool.setuptools]
+packages = ["denolem"]
+
+[tool.setuptools.dynamic]
+version = { attr = "denolem.__version__" }
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

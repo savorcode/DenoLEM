@@ -7,6 +7,7 @@ import numpy as np
 import torch
 
 from denolem import DenoLEM
+from denolem.model import DEFAULT_MODEL
 
 
 def load_input(path):
@@ -23,7 +24,8 @@ def load_input(path):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--model", required=True, help="Hub model ID or local weights directory")
+    parser.add_argument("--model", default=DEFAULT_MODEL,
+                        help="Hub model ID or local weights directory (default: %(default)s)")
     parser.add_argument("--revision", help="Optional Hub commit ID")
     parser.add_argument("--input", type=Path, help="NPZ with eeg, channels and sfreq")
     parser.add_argument("--output", type=Path, help="Destination NPZ for the two feature arrays")
@@ -35,7 +37,8 @@ def main():
     model = DenoLEM.from_pretrained(args.model, revision=args.revision).to(args.device)
     features = {}
     for mode in ("region", "mean"):
-        x = model(eeg, channels, sfreq=rate, readout=mode)
+        with torch.inference_mode():
+            x = model(eeg, channels, sfreq=rate, readout=mode)
         if not torch.isfinite(x).all():
             raise ValueError("Non-finite features. Check input units and amplitudes.")
         features[mode] = x.cpu().numpy()

@@ -14,6 +14,8 @@ from .montage import resolve_montage
 from .preprocess import windows
 
 
+DEFAULT_MODEL = "Savorcode/DenoLEM"
+
 _FORMAT = {
     "model_type": "denolem", "architectures": ["DenoLEM"], "format_version": 1,
     "hidden_size": 768, "num_hidden_layers": 14, "num_attention_heads": 12,
@@ -21,6 +23,14 @@ _FORMAT = {
     "num_regions": 20, "temporal_patches": 4, "window_samples": 320,
     "sampling_rate": 160, "input_sampling_rate": 200, "montage": "standard_1005",
 }
+
+
+def _sha256(path):
+    digest = hashlib.sha256()
+    with path.open("rb") as stream:
+        while block := stream.read(1 << 20):
+            digest.update(block)
+    return digest.hexdigest()
 
 
 def _files(source, revision, local_files_only):
@@ -150,16 +160,18 @@ class DenoLEM(nn.Module):
         self.encoder = Encoder()
 
     @classmethod
-    def from_pretrained(cls, source, *, revision=None, local_files_only=False):
-        """Load a model directory or Hub repository. No remote Python code is executed."""
+    def from_pretrained(cls, source=DEFAULT_MODEL, *, revision=None, local_files_only=False):
+        """Load a Hub repository or a local directory in evaluation mode with frozen parameters.
+
+        No remote Python code is executed.
+        """
         cfg_path, weights = _files(source, revision, local_files_only)
         cfg = json.loads(cfg_path.read_text(encoding="utf-8"))
         digest = cfg.pop("weight_sha256", None)
         if cfg != _FORMAT:
             raise ValueError("Incompatible DenoLEM configuration.")
-        with weights.open("rb") as stream:
-            if hashlib.file_digest(stream, "sha256").hexdigest() != digest:
-                raise ValueError("The weights do not match config.json.")
+        if _sha256(weights) != digest:
+            raise ValueError("The weights do not match config.json.")
         state = load_file(str(weights), device="cpu")
         if any(t.dtype != torch.float32 for t in state.values()):
             raise ValueError("Expected float32 tensors.")
@@ -167,9 +179,12 @@ class DenoLEM(nn.Module):
         model.load_state_dict(state, strict=True, assign=True)
         return model.eval().requires_grad_(False)
 
-    @torch.inference_mode()
     def forward(self, eeg, channel_names, *, sfreq=200, readout="region"):
-        """Return [batch, 15360] for region or [batch, 768] for mean."""
+        """Return [batch, 15360] for region or [batch, 768] for mean.
+
+        Parameters are frozen by from_pretrained(), so no graph is built by default.
+        Call requires_grad_(True) on the model to fine-tune it.
+        """
         if readout not in {"region", "mean"}:
             raise ValueError("Expected 'region' or 'mean'.")
         device = self.pos_region.device

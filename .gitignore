@@ -1,0 +1,26 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+.venv/
+.pytest_cache/
+
+# Weights, recordings and archives
+*.safetensors
+*.pt
+*.pth
+*.bin
+*.npz
+*.npy
+*.edf
+*.bdf
+*.h5
+*.zip
+
+# Local settings
+.env
+.vscode/
+.idea/
+.DS_Store

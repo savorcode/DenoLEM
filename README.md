@@ -1,83 +1,108 @@
-# DenoLEM
+<p align="center">
+  <a href="https://denolem.savorcode.com">
+    <picture>
+      <source media="(prefers-reduced-motion: reduce)" srcset="assets/cover-static.webp">
+      <img src="assets/cover.webp" width="100%" alt="DenoLEM: A DENOising Large EEG Model for Heterogeneous Montages. SavorCode × National University of Defense Technology">
+    </picture>
+  </a>
+</p>
 
-DenoLEM (A DENOising Large EEG Model for Heterogeneous Montages) is an EEG foundation model for extracting fixed-length features from multichannel recordings. Its encoder maps named electrodes to 20 spatial groups, divides each two-second window into four time intervals and processes the resulting tokens with 14 Transformer blocks.
+<p align="center">
+  <a href="https://denolem.savorcode.com"><img src="assets/button-project-page.svg" height="44" alt="Project page"></a>&nbsp;
+  <a href="https://huggingface.co/Savorcode/DenoLEM"><img src="assets/button-weights.svg" height="44" alt="Model weights"></a>&nbsp;
+  <a href="#quickstart"><img src="assets/button-quickstart.svg" height="44" alt="Quickstart"></a>&nbsp;
+  <a href="README_zh.md"><img src="assets/button-chinese.svg" height="44" alt="简体中文"></a>
+</p>
 
-## Quick start
+DenoLEM is an EEG foundation model developed by SavorCode and the National University of Defense Technology. It has about 100 million parameters and was pretrained on about 15,000 hours of public scalp EEG. One set of weights works with different electrode layouts and turns raw EEG into features for downstream tasks.
 
-The checked environment uses CPython 3.13 on Linux. Run these commands from the repository root.
+## How it works
+
+Each electrode joins one of 20 scalp regions according to its 3-D position. Every 2-second window becomes 20 regions × 4 time steps, or 80 tokens, whatever the number of electrodes. DenoLEM was pretrained to predict cleaned EEG from raw EEG, so the input does not need artifact removal such as ICA.
+
+| Encoder | Parameters | Input window | Weights |
+| :-- | :-- | :-- | :-- |
+| 14-layer Transformer, width 768 | 101.3 M | 2 s, resampled to 160 Hz | [Savorcode/DenoLEM](https://huggingface.co/Savorcode/DenoLEM), 405 MB |
+
+## Results
+
+<p align="center">
+  <a href="https://denolem.savorcode.com">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="assets/results-dark.png">
+      <img src="assets/results-light.png" width="100%" alt="Average rank of DenoLEM and three other models in each task group on OmniEEG-Bench, EEG-Arena standard montage and EEG-Arena bipolar montage">
+    </picture>
+  </a>
+</p>
+
+| Benchmark | Protocol | Models | DenoLEM average rank | Second place |
+| :-- | :-- | --: | --: | :-- |
+| OmniEEG-Bench | Linear probe | 18 | **4.31** | 5.36, MIND-EEG Base |
+| EEG-Arena, standard montage | Full fine-tuning | 53 | **7.25** | 11.22, REVE-base |
+| EEG-Arena, bipolar montage | Full fine-tuning | 47 | **5.95** | 6.56, BIOT-Six Datasets 18ch |
+
+The EEG-Arena results have been submitted to the benchmark team for verification, and we are discussing their inclusion in the official leaderboard. The published results of MIND-EEG and OmniEEG 0.1 cover only some of the tasks in EEG-Arena and OmniEEG-Bench, respectively. They are not yet ranked there and will be added under the same protocol. The [project page](https://denolem.savorcode.com) has the results for every task.
+
+## Quickstart
 
 ```bash
-python3.13 -m venv .venv
-source .venv/bin/activate
-python -m pip install -r requirements.txt
+git clone https://github.com/savorcode/DenoLEM.git
+cd DenoLEM
+pip install .
 ```
 
-Set `MODEL` to the Hugging Face model ID, including its owner. For a private repository, authenticate with `hf auth login` first. The example downloads the configuration and weights from the same Hub revision. It also accepts a local directory containing `config.json` and `model.safetensors`.
-
-```bash
-export MODEL='YOUR_HF_NAMESPACE/DenoLEM'
-python example.py --model "$MODEL"
-```
-
-The installation check uses a deterministic synthetic signal. Expected output shapes are `region (1, 15360)` and `mean (1, 768)`. To reproduce a published version, add `--revision` followed by its full Hub commit ID. Inference runs on CPU by default. Use `--device cuda` with a compatible PyTorch installation.
-
-## Use a recording
-
-Store the following three arrays in a NumPy archive. Use a single montage and one sampling frequency per batch.
-
-| Key | Required content |
-| --- | --- |
-| `eeg` | Finite real floating-point samples in **µV**, shape `[channels, samples]` or `[batch, channels, samples]`. |
-| `channels` | One-dimensional Unicode array of electrode names in signal row order. |
-| `sfreq` | Positive scalar sampling frequency in Hz. |
-
-For example, convert an MNE recording to the input format with the following code. MNE stores EEG in volts.
+Extract features from a recording. The weights are downloaded on first use.
 
 ```python
 import mne
-import numpy as np
+from denolem import DenoLEM
 
-raw = mne.io.read_raw_edf("recording.edf", preload=False)
+model = DenoLEM.from_pretrained("Savorcode/DenoLEM")  # add .to("cuda") for GPU
+
+raw = mne.io.read_raw_edf("recording.edf", preload=True)
 raw.pick("eeg", exclude="bads")
-eeg = raw.get_data(start=0, stop=int(10 * raw.info["sfreq"])) * 1e6
-np.savez("epoch.npz", eeg=eeg.astype("float32"),
-         channels=np.asarray(raw.ch_names, dtype=str), sfreq=raw.info["sfreq"])
+eeg = raw.get_data(tmin=0, tmax=10).astype("float32") * 1e6  # MNE uses volts, DenoLEM uses µV
+
+features = model(eeg, raw.ch_names, sfreq=raw.info["sfreq"])
+print(features.shape)  # torch.Size([1, 15360])
 ```
 
-```bash
-python example.py --model "$MODEL" --input epoch.npz --output features.npz
-```
+To check the installation without a recording, run `python examples/extract_features.py`, which uses a synthetic signal.
 
-Use artifact-screened EEG and exclude auxiliary sensors. The encoder expects named scalp electrodes. It looks up coordinates in metres using MNE’s **standard_1005** montage. Referenced labels such as `C3-REF` use the active electrode. Historical labels T3/T4/T5/T6 map to T7/T8/P7/P8. The resolver warns and masks unsupported names and scalp-to-scalp bipolar pairs such as `Fpz-Cz`. At least one supported electrode must remain. Use the reference and filtering appropriate for your recording. The example does not automatically re-reference the signal or remove artifacts.
+## Usage
 
-## Python interface
+**Input.** `eeg` is a floating-point array or tensor in µV with shape `[channels, samples]` or `[batch, channels, samples]`. Channel names follow the 10-20, 10-10 or 10-05 system; forms such as `T3`, `EEG C3-REF` and `C3-A2` are also recognized. Resampling, windowing and scaling are done inside the model.
+
+**Output.** The `readout` argument selects the features:
+
+| `readout` | Shape | Content |
+| :-- | :-- | :-- |
+| `"region"` (default) | `[batch, 15360]` | 768 features for each of the 20 regions; regions without electrodes are zero |
+| `"mean"` | `[batch, 768]` | Average over all valid tokens |
+
+The results above use `"region"`. `features.reshape(-1, 20, 768)` separates the regions, in the order of `denolem.GROUPS`.
+
+**Fine-tuning.** Parameters are frozen after loading. Unfreeze them to train the encoder together with a task head:
 
 ```python
-import os
-import numpy as np
-from denolem import DenoLEM, GROUPS, resolve_montage
+import torch
 
-model = DenoLEM.from_pretrained(os.environ["MODEL"])
-with np.load("epoch.npz", allow_pickle=False) as data:
-    eeg = data["eeg"]
-    names = data["channels"].tolist()
-    rate = data["sfreq"].item()
-
-positions, membership, valid = resolve_montage(names)
-region = model(eeg, names, sfreq=rate, readout="region")
-mean = model(eeg, names, sfreq=rate, readout="mean")
-group_features = region.reshape(-1, len(GROUPS), 768)
+model.requires_grad_(True)
+head = torch.nn.Linear(20 * 768, num_classes)
+logits = head(model(eeg, raw.ch_names, sfreq=raw.info["sfreq"]))
 ```
 
-## Signal processing and outputs
+## Citation
 
-Signals at other rates are resampled to 200 Hz with a polyphase filter. A fixed 101-tap Kaiser filter converts 200 Hz to 160 Hz. Windows contain 320 samples and do not overlap. The last window is padded and its valid length is tracked. Each valid channel is centered within each window. A common population standard deviation across observed channels and samples, plus 10⁻⁶, scales that window.
+```bibtex
+@misc{yu2026denolem,
+  title  = {{DenoLEM}: A {DENOising} Large {EEG} Model for Heterogeneous Montages},
+  author = {Yu, Yang and Ding, Liang and Zhang, Yifan and Liu, Yingxin and Li, Jie and Zeng, Ling-Li and Hu, Dewen},
+  year   = {2026},
+  url    = {https://denolem.savorcode.com}
+}
+```
 
-Each electrode inherits the spatial group of its nearest standard anchor. Midline anchors contribute to both hemispheres. The attention heads operate across space, time and the full valid token grid.
+## License
 
-| Readout | Shape | Aggregation |
-| --- | --- | --- |
-| `region` | `[batch, 15360]` | Average valid time tokens within each group, combine windows by observed length and concatenate in `GROUPS` order. Absent groups are zero. |
-| `mean` | `[batch, 768]` | Average valid tokens in each window, then combine windows by observed length. |
-
-The model returns float32 features. Task predictions require a separate downstream estimator. Research use only.
+DenoLEM is free for noncommercial use. The code is under [PolyForm Noncommercial 1.0.0](LICENSE) and the weights are under [CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/).
