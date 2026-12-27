@@ -47,10 +47,9 @@ def _anchor_groups(name):
 
 @lru_cache(maxsize=1)
 def _reference():
-    # MNE renames standard_1005 to colin27_1005. The coordinates are identical.
-    known = mne.channels.get_builtin_montages()
-    template = "colin27_1005" if "colin27_1005" in known else "standard_1005"
-    positions = mne.channels.make_standard_montage(template).get_positions()["ch_pos"]
+    # MNE renamed the same montage in 1.13.
+    montage = "colin27_1005" if "colin27_1005" in mne.channels.get_builtin_montages() else "standard_1005"
+    positions = mne.channels.make_standard_montage(montage).get_positions()["ch_pos"]
     xyz = {k.upper(): np.asarray(v, dtype=np.float32) for k, v in positions.items()}
     anchors = [k.upper() for k in sorted(positions) if _anchor_groups(k.upper())]
     points = torch.from_numpy(np.stack([xyz[k] for k in anchors]))
@@ -60,17 +59,76 @@ def _reference():
     return xyz, points, groups
 
 
-def _active(label, known):
-    name = label.split(":")[-1].strip().upper()
-    text = re.sub(r"^(EEG|PSG)[\s_:-]*", "", name)
-    text = text.strip("() ").replace(" ", "").replace("_", "-").rstrip(".")
+_DASHES = str.maketrans({symbol: "-" for symbol in "‐‑‒–—−＿_"})
+
+
+def _lead(label, known):
+    """Resolve a scalp electrode or an ordered scalp-to-scalp pair."""
+    name = label.split(":")[-1].strip().upper().translate(_DASHES)
+    text = re.sub(r"^(EEG|PSG)[\s:-]*", "", name)
+    text = re.sub(r"\s+", "", text.strip("() ")).rstrip(".")
     if name.startswith("EEG") and text.endswith("CPZ") and text[:-3] in known:
         text = text[:-3]
-    active, sep, ref = text.partition("-")
-    if (sep and ref not in _REFERENCES) or active in _REFERENCES:
-        return None
-    active = active.rstrip(".")
-    return _ALIASES.get(active, active)
+    parts = [part.rstrip(".") for part in text.split("-")]
+    if len(parts) == 2 and parts[1] in _REFERENCES:
+        parts.pop()
+    if len(parts) not in (1, 2):
+        return ()
+    keys = tuple(_ALIASES.get(part, part) for part in parts)
+    if len(set(keys)) != len(keys) or any(k not in known or k in _REFERENCES for k in keys):
+        return ()
+    return keys
+
+
+def _labels(channel_names):
+    if isinstance(channel_names, str):
+        raise TypeError("Pass a sequence of channel names.")
+    labels = tuple(channel_names)
+    if not labels or not all(isinstance(s, str) and s.strip() for s in labels):
+        raise ValueError("Expected a nonempty sequence of electrode names.")
+    return labels
+
+
+def make_bipolar(eeg, channel_names, pairs):
+    """Derive A minus B from common-reference signals. Return signals and labels.
+
+    Use a list of (anode, cathode) name pairs. Already differenced recordings
+    should go directly to the encoder with their A-B names.
+    """
+    labels = _labels(channel_names)
+    if not isinstance(eeg, (np.ndarray, torch.Tensor)):
+        raise TypeError("Expected a NumPy array or PyTorch tensor.")
+    if eeg.ndim not in (2, 3) or eeg.shape[-2] != len(labels) or not eeg.shape[-1]:
+        raise ValueError("Expected [channels, samples] or [batch, channels, samples].")
+    if not (eeg.is_floating_point() if torch.is_tensor(eeg) else eeg.dtype.kind == "f"):
+        raise TypeError("Use floating-point EEG in microvolts.")
+    xyz = _reference()[0]
+
+    def single(name):
+        keys = _lead(name, xyz) if isinstance(name, str) else ()
+        if len(keys) != 1:
+            raise ValueError(f"Expected a supported single scalp electrode, got {name!r}.")
+        return keys[0]
+
+    indices = {}
+    for i, label in enumerate(labels):
+        key = single(label)
+        if key in indices:
+            raise ValueError(f"Ambiguous duplicate electrode {key}.")
+        indices[key] = i
+    left, right, names = [], [], []
+    for pair in pairs:
+        if not isinstance(pair, (tuple, list)) or len(pair) != 2:
+            raise ValueError("Each pair must contain two electrode names.")
+        a, b = map(single, pair)
+        if a == b or a not in indices or b not in indices:
+            raise ValueError(f"Expected two distinct recorded electrodes for {pair!r}.")
+        left.append(indices[a])
+        right.append(indices[b])
+        names.append(f"{a}-{b}")
+    if not names:
+        raise ValueError("Provide at least one bipolar pair.")
+    return eeg[..., left, :] - eeg[..., right, :], names
 
 
 @lru_cache(maxsize=64)
@@ -79,10 +137,13 @@ def _lookup(labels):
     coords = np.zeros((len(labels), 3), dtype=np.float32)
     valid = np.zeros(len(labels), dtype=bool)
     for i, label in enumerate(labels):
-        key = _active(label, xyz)
-        if key in xyz:
-            coords[i] = xyz[key]
-            valid[i] = True
+        keys = _lead(label, xyz)
+        if not keys:
+            continue
+        # Keep the actual midpoint for position encoding. Only the membership
+        # lookup uses the nearest anchor. The input waveform is already A-B.
+        coords[i] = xyz[keys[0]] if len(keys) == 1 else (xyz[keys[0]] + xyz[keys[1]]) * 0.5
+        valid[i] = True
     if not valid.any():
         raise ValueError("No supported scalp electrodes. Check the channel names and reference.")
     omitted = [name for name, ok in zip(labels, valid) if not ok]
@@ -96,9 +157,4 @@ def _lookup(labels):
 
 def resolve_montage(channel_names):
     """Return XYZ in metres, a [20, channels] membership matrix and a valid-lead mask."""
-    if isinstance(channel_names, str):
-        raise TypeError("Pass a sequence of channel names.")
-    labels = tuple(channel_names)
-    if not labels or not all(isinstance(s, str) and s.strip() for s in labels):
-        raise ValueError("Expected a nonempty sequence of electrode names.")
-    return tuple(t.clone() for t in _lookup(labels))
+    return tuple(t.clone() for t in _lookup(_labels(channel_names)))

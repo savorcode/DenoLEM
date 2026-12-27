@@ -12,12 +12,15 @@ from torch.nn import functional as F
 
 from .montage import resolve_montage
 from .preprocess import windows
+from .readout import READOUT_DIMS, pool_tokens
 
 
 DEFAULT_MODEL = "Savorcode/DenoLEM"
 
+# The original encoder is also usable with a metadata-only config.
+_ENCODER_SHA256 = "b64f47d0cced7e1e2d1e1ef064f238c01eabfa512032b3213f2a48b9a017a4b7"
 _FORMAT = {
-    "model_type": "denolem", "architectures": ["DenoLEM"], "format_version": 1,
+    "format_version": 1,
     "hidden_size": 768, "num_hidden_layers": 14, "num_attention_heads": 12,
     "num_global_heads": 4, "intermediate_size": 3072, "conv_width": 32,
     "num_regions": 20, "temporal_patches": 4, "window_samples": 320,
@@ -161,15 +164,20 @@ class DenoLEM(nn.Module):
 
     @classmethod
     def from_pretrained(cls, source=DEFAULT_MODEL, *, revision=None, local_files_only=False):
-        """Load a Hub repository or a local directory in evaluation mode with frozen parameters.
-
-        No remote Python code is executed.
-        """
+        """Load a model directory or Hub repository. No remote Python code is executed."""
         cfg_path, weights = _files(source, revision, local_files_only)
         cfg = json.loads(cfg_path.read_text(encoding="utf-8"))
-        digest = cfg.pop("weight_sha256", None)
-        if cfg != _FORMAT:
-            raise ValueError("Incompatible DenoLEM configuration.")
+        if not isinstance(cfg, dict):
+            raise ValueError("Expected a JSON configuration object.")
+        digest = cfg.get("weight_sha256", _ENCODER_SHA256)
+        if not isinstance(digest, str) or not re.fullmatch("[a-f0-9]{64}", digest):
+            raise ValueError("Invalid weight_sha256 in config.json.")
+        # A sparse config is safe only for the exact verified release.
+        for key, value in _FORMAT.items():
+            if digest == _ENCODER_SHA256 and key not in cfg:
+                continue
+            if cfg.get(key) != value:
+                raise ValueError(f"Incompatible DenoLEM configuration for {key}.")
         if _sha256(weights) != digest:
             raise ValueError("The weights do not match config.json.")
         state = load_file(str(weights), device="cpu")
@@ -179,36 +187,24 @@ class DenoLEM(nn.Module):
         model.load_state_dict(state, strict=True, assign=True)
         return model.eval().requires_grad_(False)
 
-    def forward(self, eeg, channel_names, *, sfreq=200, readout="region"):
-        """Return [batch, 15360] for region or [batch, 768] for mean.
+    def forward(self, eeg, channel_names, *, sfreq=200, readout="region_std"):
+        """Extract one vector per trial from EEG in microvolts.
 
-        Parameters are frozen by from_pretrained(), so no graph is built by default.
-        Call requires_grad_(True) on the model to fine-tune it.
+        The default concatenates 15,360 regional features with their 15,360
+        temporal standard deviations. Pass region or mean for the smaller vectors.
         """
-        if readout not in {"region", "mean"}:
-            raise ValueError("Expected 'region' or 'mean'.")
+        if readout not in READOUT_DIMS:
+            raise ValueError(f"Unknown readout {readout!r}. Choose from {tuple(READOUT_DIMS)}.")
         device = self.pos_region.device
         xyz, membership, admitted = (t.to(device) for t in resolve_montage(channel_names))
         x, valid, lengths = windows(eeg, sfreq, admitted)
-        w = len(lengths)
         pos = (self.pos_region[:, None] + self.pos_time[None, :]).reshape(1, 80, 768)
-        features, observed = [], []
+        states, masks = [], []
         for i in range(0, len(x), 8):
             tokens, keep = self.tokenizer(x[i:i + 8], valid[i:i + 8], xyz, membership)
-            z = self.encoder(tokens + pos, keep)
-            if readout == "mean":
-                features.append(z.sum(1) / keep.sum(1).clamp_min(1).unsqueeze(-1))
-            else:
-                seen = keep.reshape(-1, 20, 4)
-                z = z.reshape(-1, 20, 4, 768)
-                denominator = seen.sum(2).clamp_min(1).unsqueeze(-1)
-                features.append((z * seen.unsqueeze(-1)).sum(2) / denominator)
-                observed.append(seen.any(-1))
-
-        if readout == "mean":
-            f = torch.cat(features).reshape(-1, w, 768)
-            return (f * lengths[None, :, None]).sum(1) / lengths.sum()
-        f = torch.cat(features).reshape(-1, w, 20, 768)
-        present = torch.cat(observed).reshape(-1, w, 20).float()
-        weight = (present * lengths[None, :, None]).unsqueeze(-1)
-        return ((f * weight).sum(1) / weight.sum(1).clamp_min(1e-6)).flatten(1)
+            states.append(self.encoder(tokens + pos, keep))
+            masks.append(keep)
+        # Restore the trial axis before pooling across window boundaries.
+        z = torch.cat(states).reshape(-1, len(lengths), 20, 4, 768)
+        seen = torch.cat(masks).reshape(-1, len(lengths), 20, 4)
+        return pool_tokens(z, seen, lengths, readout)
