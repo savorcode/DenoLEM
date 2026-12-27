@@ -27,14 +27,19 @@ def test_encoder_size(model):
 @pytest.mark.parametrize("sfreq", [160, 200, 256, 500])
 def test_output_shapes(model, sfreq):
     x = signal(2, len(NAMES), 5 * sfreq)
-    assert model(x, NAMES, sfreq=sfreq).shape == (2, len(GROUPS) * 768)
+    default = model(x, NAMES, sfreq=sfreq)
+    region = model(x, NAMES, sfreq=sfreq, readout="region")
+    assert default.shape == (2, 2 * len(GROUPS) * 768)
+    assert region.shape == (2, len(GROUPS) * 768)
+    torch.testing.assert_close(default[:, :region.shape[1]], region)
     assert model(x, NAMES, sfreq=sfreq, readout="mean").shape == (2, 768)
 
 
 def test_groups_without_electrodes_are_zero(model):
-    out = model(signal(1, 1, 400), ["C3"]).reshape(len(GROUPS), 768)
-    active = [name for name, row in zip(GROUPS, out) if row.any()]
-    assert active == ["lateral_sensorimotor_L"]
+    means, stds = model(signal(1, 1, 400), ["C3"]).reshape(2, len(GROUPS), 768)
+    for features in (means, stds):
+        active = [name for name, row in zip(GROUPS, features) if row.any()]
+        assert active == ["lateral_sensorimotor_L"]
 
 
 def test_channel_order_does_not_matter(model):
@@ -48,8 +53,9 @@ def test_channel_names():
     _, membership, valid = resolve_montage(["EEG C3-REF", "T3", "Cz"])
     assert valid.all()
     assert membership.sum(0).tolist() == [1, 1, 2]  # midline electrodes join both hemispheres
-    with pytest.warns(UserWarning, match="Fpz-Cz"):
-        assert resolve_montage(["C3", "Fpz-Cz"])[2].tolist() == [True, False]
+    assert resolve_montage(["C3", "Fpz-Cz"])[2].tolist() == [True, True]
+    with pytest.warns(UserWarning, match="Fpz-XYZ"):
+        assert resolve_montage(["C3", "Fpz-XYZ"])[2].tolist() == [True, False]
     with pytest.raises(ValueError):
         resolve_montage(["ECG"])
 
