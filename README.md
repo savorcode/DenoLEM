@@ -37,11 +37,14 @@ Each electrode joins one of 20 scalp regions according to its 3-D position. Ever
 
 | Benchmark | Protocol | Models | DenoLEM average rank | Second place |
 | :-- | :-- | --: | --: | :-- |
-| OmniEEG-Bench | Linear probe | 18 | **4.31** | 5.36, MIND-EEG Base |
+| OmniEEG-Bench | Linear probe | 18 | **4.33** | 5.41, MIND-EEG Base |
 | EEG-Arena, standard montage | Full fine-tuning | 53 | **7.25** | 11.22, REVE-base |
 | EEG-Arena, bipolar montage | Full fine-tuning | 47 | **5.95** | 6.56, BIOT-Six Datasets 18ch |
 
-The EEG-Arena results have been submitted to the benchmark team for verification, and we are discussing their inclusion in the official leaderboard. The published results of MIND-EEG and OmniEEG 0.1 cover only some of the tasks in EEG-Arena and OmniEEG-Bench, respectively. They are not yet ranked there and will be added under the same protocol. The [project page](https://denolem.savorcode.com) has the results for every task.
+- **OmniEEG-Bench:** Results were measured locally by the authors under a unified protocol. The ranking does not include OmniEEG 0.1. With it included, DenoLEM ranks first on the 39 tasks that have published OmniEEG 0.1 results and can be reproduced locally (3.86 vs. 4.03), and second on all 57 tasks (4.93 vs. 4.07).
+- **EEG-Arena:** Results have been submitted to the benchmark team for verification, and inclusion in the official leaderboard is under discussion. Rankings are as of December 27, 2026; MIND-EEG and Meta UBM will be added once their complete results are published.
+
+The [project page](https://denolem.savorcode.com) has the results for every task.
 
 ## Quickstart
 
@@ -81,7 +84,7 @@ To check the installation without a recording, run `python examples/extract_feat
 | `"region"` | `[batch, 15360]` | 768 features for each of the 20 regions, averaged over time; regions without electrodes are zero |
 | `"mean"` | `[batch, 768]` | Average over all valid tokens |
 
-`features.reshape(-1, 2, 20, 768)` separates the means from the standard deviations and then the regions, in the order of `denolem.GROUPS`. The results above use `"region"`.
+`features.reshape(-1, 2, 20, 768)` separates the means from the standard deviations and then the regions, in the order of `denolem.GROUPS`. The results above use `"region_std"` on OmniEEG-Bench and `"region"` on EEG-Arena.
 
 **Bipolar montages.** Name each channel after its two electrodes, for example `Fpz-Cz` for Fpz minus Cz. The channel is placed at the midpoint of the two electrodes. Bipolar and single-electrode channels can be mixed. To derive bipolar channels from a recording with a common reference, first keep only the scalp electrodes, then list the pairs:
 

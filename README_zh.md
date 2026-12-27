@@ -37,11 +37,14 @@ DenoLEM 是思维刻度与国防科技大学共同研发的脑电基础模型，
 
 | 评测基准 | 评测方式 | 模型数 | DenoLEM 平均名次 | 第二名 |
 | :-- | :-- | --: | --: | :-- |
-| OmniEEG-Bench | 线性探针 | 18 | **4.31** | 5.36，MIND-EEG Base |
+| OmniEEG-Bench | 线性探针 | 18 | **4.33** | 5.41，MIND-EEG Base |
 | EEG-Arena，常规导联 | 全量微调 | 53 | **7.25** | 11.22，REVE-base |
 | EEG-Arena，双极导联 | 全量微调 | 47 | **5.95** | 6.56，BIOT-Six Datasets 18ch |
 
-EEG-Arena 成绩已提交基准团队核验，正在沟通进入官方榜单事宜。MIND-EEG 与 OmniEEG 0.1 目前公布的成绩分别覆盖 EEG-Arena 和 OmniEEG-Bench 的部分任务，暂未列入相应排名，后续将按统一口径纳入。逐任务结果见[项目主页](https://denolem.savorcode.com)。
+- **OmniEEG-Bench：** 由作者按统一协议本地实测，榜单不含 OmniEEG 0.1；计入后，DenoLEM 在其已公布且可复现的 39 项上平均名次第一（3.86 对 4.03），全部 57 项上第二（4.93 对 4.07）。
+- **EEG-Arena：** 成绩已提交基准团队核验，正在沟通进入官方榜单。排名截至 2026 年 12 月 27 日，MIND-EEG 与 Meta UBM 待完整成绩公布后纳入。
+
+逐任务结果见[项目主页](https://denolem.savorcode.com)。
 
 ## 快速上手
 
@@ -81,7 +84,7 @@ print(features.shape)  # torch.Size([1, 30720])
 | `"region"` | `[batch, 15360]` | 20 个分区各 768 维特征，按时间取平均，没有电极的分区为零 |
 | `"mean"` | `[batch, 768]` | 全部有效 token 的平均值 |
 
-`features.reshape(-1, 2, 20, 768)` 可依次拆分出均值与标准差，以及各分区的特征，分区顺序见 `denolem.GROUPS`。上述评测使用 `"region"`。
+`features.reshape(-1, 2, 20, 768)` 可依次拆分出均值与标准差，以及各分区的特征，分区顺序见 `denolem.GROUPS`。上述评测中，OmniEEG-Bench 使用 `"region_std"`，EEG-Arena 使用 `"region"`。
 
 **双极导联。** 通道以两个电极命名，如 `Fpz-Cz` 表示 Fpz 减 Cz，位置取两个电极的中点。双极与单极通道可以混合输入。由同一参考的单极记录构造双极导联时，先只保留头皮电极，再给出电极对：
 
