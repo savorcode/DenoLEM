@@ -64,7 +64,7 @@ raw.pick("eeg", exclude="bads")
 eeg = raw.get_data(tmin=0, tmax=10).astype("float32") * 1e6  # MNE uses volts, DenoLEM uses µV
 
 features = model(eeg, raw.ch_names, sfreq=raw.info["sfreq"])
-print(features.shape)  # torch.Size([1, 15360])
+print(features.shape)  # torch.Size([1, 30720])
 ```
 
 To check the installation without a recording, run `python examples/extract_features.py`, which uses a synthetic signal.
@@ -77,10 +77,22 @@ To check the installation without a recording, run `python examples/extract_feat
 
 | `readout` | Shape | Content |
 | :-- | :-- | :-- |
-| `"region"` (default) | `[batch, 15360]` | 768 features for each of the 20 regions; regions without electrodes are zero |
+| `"region_std"` (default) | `[batch, 30720]` | `"region"` followed by the standard deviation of each feature over time |
+| `"region"` | `[batch, 15360]` | 768 features for each of the 20 regions, averaged over time; regions without electrodes are zero |
 | `"mean"` | `[batch, 768]` | Average over all valid tokens |
 
-The results above use `"region"`. `features.reshape(-1, 20, 768)` separates the regions, in the order of `denolem.GROUPS`.
+`features.reshape(-1, 2, 20, 768)` separates the means from the standard deviations and then the regions, in the order of `denolem.GROUPS`. The results above use `"region"`.
+
+**Bipolar montages.** Name each channel after its two electrodes, for example `Fpz-Cz` for Fpz minus Cz. The channel is placed at the midpoint of the two electrodes. Bipolar and single-electrode channels can be mixed. To derive bipolar channels from a recording with a common reference, first keep only the scalp electrodes, then list the pairs:
+
+```python
+from denolem import make_bipolar
+
+bipolar, names = make_bipolar(eeg, raw.ch_names, [("Fpz", "Cz"), ("Pz", "Oz")])
+features = model(bipolar, names, sfreq=raw.info["sfreq"])
+```
+
+If the second electrode is only the recording reference, as in `C3-Cz` when all channels are referenced to Cz, pass `C3` instead.
 
 **Fine-tuning.** Parameters are frozen after loading. Unfreeze them to train the encoder together with a task head:
 
@@ -88,7 +100,7 @@ The results above use `"region"`. `features.reshape(-1, 20, 768)` separates the 
 import torch
 
 model.requires_grad_(True)
-head = torch.nn.Linear(20 * 768, num_classes)
+head = torch.nn.Linear(features.shape[-1], num_classes)
 logits = head(model(eeg, raw.ch_names, sfreq=raw.info["sfreq"]))
 ```
 

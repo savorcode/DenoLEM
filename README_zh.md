@@ -64,7 +64,7 @@ raw.pick("eeg", exclude="bads")
 eeg = raw.get_data(tmin=0, tmax=10).astype("float32") * 1e6  # MNE 的单位是 V，DenoLEM 的单位是 µV
 
 features = model(eeg, raw.ch_names, sfreq=raw.info["sfreq"])
-print(features.shape)  # torch.Size([1, 15360])
+print(features.shape)  # torch.Size([1, 30720])
 ```
 
 没有脑电数据时，可运行 `python examples/extract_features.py`，用合成信号检查安装是否正常。
@@ -77,10 +77,22 @@ print(features.shape)  # torch.Size([1, 15360])
 
 | `readout` | 形状 | 内容 |
 | :-- | :-- | :-- |
-| `"region"`（默认） | `[batch, 15360]` | 20 个分区各 768 维特征，没有电极的分区为零 |
+| `"region_std"`（默认） | `[batch, 30720]` | 在 `"region"` 之后拼接各特征随时间变化的标准差 |
+| `"region"` | `[batch, 15360]` | 20 个分区各 768 维特征，按时间取平均，没有电极的分区为零 |
 | `"mean"` | `[batch, 768]` | 全部有效 token 的平均值 |
 
-上述评测使用 `"region"`。`features.reshape(-1, 20, 768)` 可拆分出各分区的特征，顺序见 `denolem.GROUPS`。
+`features.reshape(-1, 2, 20, 768)` 可依次拆分出均值与标准差，以及各分区的特征，分区顺序见 `denolem.GROUPS`。上述评测使用 `"region"`。
+
+**双极导联。** 通道以两个电极命名，如 `Fpz-Cz` 表示 Fpz 减 Cz，位置取两个电极的中点。双极与单极通道可以混合输入。由同一参考的单极记录构造双极导联时，先只保留头皮电极，再给出电极对：
+
+```python
+from denolem import make_bipolar
+
+bipolar, names = make_bipolar(eeg, raw.ch_names, [("Fpz", "Cz"), ("Pz", "Oz")])
+features = model(bipolar, names, sfreq=raw.info["sfreq"])
+```
+
+如果后一个电极只是记录参考，例如全部通道以 Cz 为参考时的 `C3-Cz`，请直接传入 `C3`。
 
 **微调。** 参数在加载后默认冻结。解冻后可与任务分类器一同训练：
 
@@ -88,7 +100,7 @@ print(features.shape)  # torch.Size([1, 15360])
 import torch
 
 model.requires_grad_(True)
-head = torch.nn.Linear(20 * 768, num_classes)
+head = torch.nn.Linear(features.shape[-1], num_classes)
 logits = head(model(eeg, raw.ch_names, sfreq=raw.info["sfreq"]))
 ```
 
