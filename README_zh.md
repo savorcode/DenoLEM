@@ -37,11 +37,11 @@ DenoLEM 是思维刻度与国防科技大学共同研发的脑电基础模型，
 
 | 评测基准 | 评测方式 | 模型数 | DenoLEM 平均名次 | 第二名 |
 | :-- | :-- | --: | --: | :-- |
-| OmniEEG-Bench | 线性探针 | 18 | **4.33** | 5.41，MIND-EEG Base |
+| OmniEEG-Bench | 线性探针 | 18 | **4.28** | 5.63，MIND-EEG Base |
 | EEG-Arena，常规导联 | 全量微调 | 53 | **7.25** | 11.22，REVE-base |
 | EEG-Arena，双极导联 | 全量微调 | 47 | **5.95** | 6.56，BIOT-Six Datasets 18ch |
 
-- **OmniEEG-Bench：** 由作者按统一协议本地实测，榜单不含 OmniEEG 0.1；计入后，DenoLEM 在其已公布且可复现的 39 项上平均名次第一（3.86 对 4.03），全部 57 项上第二（4.93 对 4.07）。
+- **OmniEEG-Bench：** 由作者按统一协议在 58 项任务上本地实测，榜单不含 OmniEEG 0.1；计入后，DenoLEM 在其已公布成绩的 40 项 OmniEEG-Bench 任务上平均名次第一（3.79 对 4.18）。
 - **EEG-Arena：** 成绩已提交基准团队核验，正在沟通进入官方榜单。排名截至 2026 年 12 月 27 日，MIND-EEG 与 Meta UBM 待完整成绩公布后纳入。
 
 逐任务结果见[项目主页](https://denolem.savorcode.com)。
